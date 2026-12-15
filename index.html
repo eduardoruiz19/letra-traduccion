@@ -138,7 +138,7 @@ textarea{min-height:104px;resize:vertical}
         <button class="btn ghost small" id="pickAudio" type="button">Elegir audio</button>
         <span class="name" id="audioName">Ningún archivo</span>
       </div>
-      <input class="hide" id="fAudio" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg">
+      <input class="hide" id="fAudio" type="file" accept="audio/*,audio/mp4,audio/x-m4a,.mp3,.m4a,.aac,.mp4,.wav,.ogg">
     </div>
 
     <div class="field">
@@ -347,7 +347,12 @@ async function readText(file){
   catch(e){ return new TextDecoder('windows-1252').decode(buf); }
 }
 $('#pickAudio').addEventListener('click',()=>$('#fAudio').click());
-$('#fAudio').addEventListener('change',e=>{ const fl=e.target.files[0]; if(!fl) return; audioBlob=fl; audioName=fl.name; $('#audioName').textContent=fl.name; });
+function fixType(fl){
+  const n=fl.name.toLowerCase();
+  if(/\.(m4a|mp4|aac)$/.test(n)&&fl.type!=='audio/mp4'&&fl.type!=='audio/aac') return new Blob([fl],{type:/\.aac$/.test(n)?'audio/aac':'audio/mp4'});
+  return fl;
+}
+$('#fAudio').addEventListener('change',e=>{ const fl=e.target.files[0]; if(!fl) return; audioBlob=fixType(fl); audioName=fl.name; $('#audioName').textContent=fl.name; });
 [['pickEn','fEn','en'],['pickEs','fEs','es']].forEach(([b,i,t])=>{
   $('#'+b).addEventListener('click',()=>$('#'+i).click());
   $('#'+i).addEventListener('change',async e=>{ const fl=e.target.files[0]; if(!fl) return; $('#'+t).value=await readText(fl); e.target.value=''; });
