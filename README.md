@@ -20,4 +20,4 @@ En lugar de elegir los archivos uno por uno, puedes cargar (o arrastrar a la pá
 
 La canción se carga sola. Las librerías para descomprimir (fflate y node-unrar-js, ambas MIT) van incluidas en `index.html`, así que no necesita internet. No se admiten paquetes con contraseña ni `.7z`.
 
-Reproduce MP3, M4A y MP4 (si es un video, se muestra de fondo). Admite además un video de fondo opcional (en bucle y sin sonido). Incluye velocidad, repetir línea, tamaño de letra y biblioteca guardada en el navegador (IndexedDB). No incluye letras ni audio de canciones: los aportas tú.
+Cada canción cargada entra en una lista de reproducción automática, arranca sola y pasa a la siguiente al terminar. Reproduce MP3, M4A y MP4 (si es un video, se muestra de fondo). Admite además un video de fondo opcional (en bucle y sin sonido). Incluye velocidad, repetir línea, tamaño de letra y biblioteca guardada en el navegador (IndexedDB). No incluye letras ni audio de canciones: los aportas tú.

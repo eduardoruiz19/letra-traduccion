@@ -57,7 +57,7 @@ input[type=range]{flex:1;min-width:0;height:28px;accent-color:var(--accent);marg
 .play.playing .p2{display:block}
 .ib.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 
-.toast{position:fixed;left:16px;right:16px;bottom:calc(150px + env(safe-area-inset-bottom));background:var(--ink);color:#1a1a1a;padding:10px 14px;border-radius:12px;font-size:14px;z-index:5}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(200px + env(safe-area-inset-bottom));background:var(--ink);color:#1a1a1a;padding:10px 14px;border-radius:12px;font-size:14px;z-index:5}
 .toast[hidden]{display:none}
 
 .wrap{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;z-index:10}
@@ -97,6 +97,9 @@ body.hasbg{background:transparent}
 body.hasbg::before{content:'';position:fixed;inset:0;background:rgba(10,12,18,.6);z-index:-1}
 body.hasbg .controls{background:rgba(27,31,44,.8);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 body.hasbg .en,body.hasbg .es{text-shadow:0 1px 8px rgba(0,0,0,.7)}
+.pl{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.pl[hidden]{display:none}
+.pl .ib{height:34px;font-size:13px}
 .hide{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
 </style>
 </head>
@@ -138,6 +141,11 @@ body.hasbg .en,body.hasbg .es{text-shadow:0 1px 8px rgba(0,0,0,.7)}
     <button class="ib" id="loop" disabled aria-label="Repetir esta línea">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>
     </button>
+  </div>
+  <div class="pl" id="pl" hidden>
+    <button class="ib" id="prev" type="button">⏮ Anterior</button>
+    <span id="plInfo">1 / 1</span>
+    <button class="ib" id="next" type="button">Siguiente ⏭</button>
   </div>
 </section>
 
@@ -215,6 +223,7 @@ body.hasbg .en,body.hasbg .es{text-shadow:0 1px 8px rgba(0,0,0,.7)}
 
     <div id="lib" hidden>
       <span class="lbl">Mis canciones</span>
+      <button class="btn ghost small" id="playAll" type="button" style="margin-bottom:8px">Reproducir todas en orden</button>
       <ul id="libList"></ul>
     </div>
   </div>
@@ -394,7 +403,7 @@ function loopOff(){ loopOn=false; loopRange=null; $('#loop').classList.remove('o
 
 audio.addEventListener('play',()=>{ $('#play').classList.add('playing'); cancelAnimationFrame(raf); frame(); if(!reduce&&!audio.classList.contains('pic')&&bgUrl) $('#bg').play().catch(()=>{}); });
 audio.addEventListener('pause',()=>{ $('#play').classList.remove('playing'); $('#bg').pause(); });
-audio.addEventListener('ended',()=>{ $('#play').classList.remove('playing'); $('#bg').pause(); });
+audio.addEventListener('ended',()=>{ $('#play').classList.remove('playing'); $('#bg').pause(); if(plIdx>=0&&plIdx<playlist.length-1) playAt(plIdx+1); else if(playlist.length>1) toast('Terminó la lista de reproducción.'); });
 audio.addEventListener('timeupdate',update);
 audio.addEventListener('seeked',update);
 audio.addEventListener('loadedmetadata',()=>{ $('#td').textContent=f(audio.duration); audio.classList.toggle('pic',audio.videoWidth>0); applyBg(); update(); });
@@ -434,7 +443,26 @@ function setBg(blob){
   else { v.pause(); v.removeAttribute('src'); v.load(); }
   applyBg();
 }
-function useSong(rec){
+let playlist=[], plIdx=-1;
+function updatePl(){
+  $('#pl').hidden=playlist.length<2;
+  $('#plInfo').textContent=(plIdx+1)+' / '+playlist.length;
+  $('#prev').disabled=plIdx<=0;
+  $('#next').disabled=plIdx>=playlist.length-1;
+}
+function addToPlaylist(rec){
+  let i=playlist.findIndex(r=>r.id===rec.id);
+  if(i<0){ playlist.push(rec); i=playlist.length-1; }
+  plIdx=i; updatePl();
+}
+function playAt(i){
+  if(i<0||i>=playlist.length) return;
+  plIdx=i; updatePl();
+  try{ useSong(playlist[i],{play:true}); }catch(err){ toast(err.message); }
+}
+$('#prev').addEventListener('click',()=>playAt(plIdx-1));
+$('#next').addEventListener('click',()=>playAt(plIdx+1));
+function useSong(rec,opt){
   const b=build(rec.en,rec.es||'');
   audio.pause(); loopOff();
   if(objUrl) URL.revokeObjectURL(objUrl);
@@ -450,6 +478,7 @@ function useSong(rec){
   $('#loop').disabled=!lines.length;
   $('#seek').value=0; $('#tc').textContent='0:00'; $('#td').textContent='0:00';
   audio.load();
+  if(opt&&opt.play) audio.play().catch(()=>toast('Toca ▶ para empezar la canción.'));
   if(b.warn) toast(b.warn);
 }
 function openSheet(){ $('#wrap').classList.add('open'); }
@@ -491,7 +520,8 @@ $('#go').addEventListener('click',async()=>{
   try{
     if(!audioBlob) throw new Error('Elige primero el archivo de la canción.');
     const rec={id:String(Date.now()),title:$('#ttl').value.trim()||audioName.replace(/\.[^.]+$/,'')||'Mi canción',audio:audioBlob,video:videoBlob,en:$('#en').value,es:$('#es').value,added:Date.now()};
-    useSong(rec);
+    addToPlaylist(rec);
+    useSong(rec,{play:true});
     if($('#save').checked){ try{ await dbPut(rec); await refreshLib(); }catch(e){ toast('No se pudo guardar (un video grande puede no caber). La canción ya está cargada.'); } }
     closeSheet();
   }catch(err){ msg.textContent=err.message; msg.className='msg err'; }
@@ -611,11 +641,12 @@ async function refreshLib(){
     for(const r of all){
       const li=document.createElement('li');
       const o=document.createElement('button'); o.className='open'; o.type='button'; o.textContent=r.title;
-      o.addEventListener('click',()=>{ try{ useSong(r); closeSheet(); }catch(err){ toast(err.message); } });
+      o.addEventListener('click',()=>{ addToPlaylist(r); playAt(plIdx); closeSheet(); });
       const x=document.createElement('button'); x.className='btn ghost small'; x.type='button'; x.textContent='Borrar'; x.setAttribute('aria-label','Borrar '+r.title);
-      x.addEventListener('click',async()=>{ if(x.dataset.sure){ await dbDel(r.id); refreshLib(); } else { x.dataset.sure='1'; x.textContent='¿Seguro?'; setTimeout(()=>{ x.dataset.sure=''; x.textContent='Borrar'; },3000); } });
+      x.addEventListener('click',async()=>{ if(x.dataset.sure){ await dbDel(r.id); const k=playlist.findIndex(q=>q.id===r.id); if(k>=0&&k!==plIdx){ playlist.splice(k,1); if(k<plIdx) plIdx--; updatePl(); } refreshLib(); } else { x.dataset.sure='1'; x.textContent='¿Seguro?'; setTimeout(()=>{ x.dataset.sure=''; x.textContent='Borrar'; },3000); } });
       li.append(o,x); ul.append(li);
     }
+    $('#playAll').onclick=()=>{ playlist=all.slice(); plIdx=-1; playAt(0); closeSheet(); };
   }catch(e){ box.hidden=true; }
 }
 
