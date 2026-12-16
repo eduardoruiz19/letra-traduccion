@@ -33,6 +33,8 @@ h1{flex:1;min-width:0;margin:0;font:700 15px/1.2 var(--display);display:-webkit-
 .hint{margin:0 var(--pr) 0 var(--pl);padding:10px 12px;border:1px dashed var(--line);border-radius:12px;font-size:14px;color:var(--mute);display:flex;gap:12px;align-items:center;justify-content:space-between}
 .hint[hidden]{display:none}
 
+#stage .nolyr{margin:30vh 0 0;text-align:center;color:var(--mute);font-size:15px}
+body.hasbg #stage .nolyr{display:none}
 #stage{flex:1;min-height:0;position:relative;overflow-y:auto;padding:0 var(--pr) 0 var(--pl);overscroll-behavior:contain;
   -webkit-mask-image:linear-gradient(transparent 0,#000 14%,#000 86%,transparent 100%);mask-image:linear-gradient(transparent 0,#000 14%,#000 86%,transparent 100%)}
 .line{padding:10px 0;opacity:.3;transition:opacity .3s;cursor:pointer;max-width:min(100%,920px);margin-right:auto;text-align:left}
@@ -156,7 +158,7 @@ body.hasbg .en,body.hasbg .es{text-shadow:0 1px 8px rgba(0,0,0,.7)}
         <span class="name" id="pkgName">Ningún paquete</span>
       </div>
       <input class="hide" id="fPkg" type="file" accept=".zip,.rar,application/zip,application/x-zip-compressed,application/vnd.rar,application/x-rar-compressed,application/octet-stream">
-      <small>Debe traer el video (MP4), la letra en inglés (.lrc) y la traducción con el mismo nombre más «-esp», por ejemplo <b>Cancion.lrc</b> y <b>Cancion-esp.lrc</b>. Se carga sola al elegirlo. También puedes arrastrarlo a la página.</small>
+      <small>Debe traer el video (MP4). La letra en inglés (.lrc) y la traducción con el mismo nombre más «-esp», por ejemplo <b>Cancion.lrc</b> y <b>Cancion-esp.lrc</b>, son opcionales: sin ellas se reproduce el video normal. Se carga sola al elegirlo. También puedes arrastrarlo a la página.</small>
     </div>
 
     <div class="or">o carga los archivos por separado</div>
@@ -187,7 +189,7 @@ body.hasbg .en,body.hasbg .es{text-shadow:0 1px 8px rgba(0,0,0,.7)}
     </div>
 
     <div class="field">
-      <label for="en">2. Letra en inglés con tiempos (.lrc)</label>
+      <label for="en">2. Letra en inglés con tiempos (.lrc), opcional</label>
       <textarea id="en" spellcheck="false" placeholder="[00:12.50] texto de la primera línea&#10;[00:16.20] texto de la segunda línea"></textarea>
       <div class="pick" style="margin-top:8px">
         <button class="btn ghost small" id="pickEn" type="button">Abrir archivo .lrc</button>
@@ -308,7 +310,7 @@ function parseLRC(text){
 }
 function build(enText,esText){
   const en=parseLRC(enText);
-  if(!en.stamped.length) throw new Error('La letra en inglés necesita tiempos, por ejemplo [00:12.50] texto. Pega o abre un archivo .lrc.');
+  if(!en.stamped.length) return {lines:[],warn:enText.trim()?'Esa letra no tiene tiempos (.lrc), así que se reproduce sin letra.':''};
   const groups=[];
   for(const e of en.stamped){
     const g=groups[groups.length-1];
@@ -339,9 +341,10 @@ function build(enText,esText){
 }
 
 /* ---------- Pantalla ---------- */
-function padStage(){ const p=Math.round(stage.clientHeight*0.4); stage.style.paddingTop=p+'px'; stage.style.paddingBottom=p+'px'; }
+function padStage(){ const p=lines.length?Math.round(stage.clientHeight*0.4):0; stage.style.paddingTop=p+'px'; stage.style.paddingBottom=p+'px'; }
 function render(){
   stage.textContent='';
+  if(!lines.length&&loaded){ const n=document.createElement('p'); n.className='nolyr'; n.textContent='Esta canción no tiene letra.'; stage.append(n); }
   lines.forEach((L,i)=>{
     const d=document.createElement('div'); d.className='line'; d.dataset.i=i;
     const e=document.createElement('p'); e.className='en'; e.textContent=L.en; d.append(e);
@@ -444,6 +447,7 @@ function useSong(rec){
   $('#title').textContent=rec.title;
   $('#hint').hidden=true;
   ['seek','speed','back','play','fwd','loop'].forEach(id=>{ $('#'+id).disabled=false; });
+  $('#loop').disabled=!lines.length;
   $('#seek').value=0; $('#tc').textContent='0:00'; $('#td').textContent='0:00';
   audio.load();
   if(b.warn) toast(b.warn);
@@ -509,9 +513,8 @@ function pickFromPackage(entries){
   const esps=lrcs.filter(e=>/-esp$/i.test(stem(e.name)));
   const ens=lrcs.filter(e=>!esps.includes(e));
   if(!media) throw new Error('El paquete no trae el video o audio de la canción (MP4, M4A, MP3…).');
-  if(!ens.length) throw new Error('El paquete no trae la letra en inglés (.lrc).');
-  const en=ens.find(e=>lc(stem(e.name))===lc(stem(media.name)))||ens[0];
-  const es=esps.find(e=>lc(stem(e.name))===lc(stem(en.name))+'-esp')||(esps.length===1?esps[0]:null);
+  const en=ens.length?(ens.find(e=>lc(stem(e.name))===lc(stem(media.name)))||ens[0]):null;
+  const es=en?(esps.find(e=>lc(stem(e.name))===lc(stem(en.name))+'-esp')||(esps.length===1?esps[0]:null)):null;
   return {media,en,es};
 }
 
@@ -557,20 +560,21 @@ async function loadPackage(file){
     const pick=pickFromPackage(pk.list);
     if([pick.media,pick.en,pick.es].some(e=>e&&e.enc)) throw new Error('El paquete tiene contraseña y no se puede abrir aquí.');
     msg.textContent='Descomprimiendo '+baseName(pick.media.name)+'…'; await tick();
-    const names=[pick.media.name,pick.en.name].concat(pick.es?[pick.es.name]:[]);
+    const names=[pick.media.name].concat(pick.en?[pick.en.name]:[],pick.es?[pick.es.name]:[]);
     const got=pk.extract(names);
     const data=n=>{ const d=got.get(n); if(!d) throw new Error('No se pudo extraer «'+baseName(n)+'» del paquete.'); return d; };
     const ext=(baseName(pick.media.name).match(/\.([^.]+)$/)||[])[1]||'';
     audioBlob=new File([data(pick.media.name)],baseName(pick.media.name),{type:MIME[lc(ext)]||''});
     audioName=audioBlob.name; $('#audioName').textContent=audioName;
     videoBlob=null; $('#fVid').value=''; $('#vidName').textContent='Sin video'; $('#clearVid').hidden=true;
-    $('#en').value=decodeText(data(pick.en.name));
+    $('#en').value=pick.en?decodeText(data(pick.en.name)):'';
     $('#es').value=pick.es?decodeText(data(pick.es.name)):'';
-    $('#ttl').value=stem(pick.en.name);
+    $('#ttl').value=stem((pick.en||pick.media).name);
     $('#pkgName').textContent=file.name;
     msg.textContent='';
     $('#go').click();
-    if(!pick.es) toast('El paquete no trae la traducción. Debe llamarse «'+stem(pick.en.name)+'-esp.lrc».');
+    if(!pick.en) toast('El paquete no trae letra (.lrc): se reproduce el video normal.');
+    else if(!pick.es) toast('El paquete no trae la traducción. Debe llamarse «'+stem(pick.en.name)+'-esp.lrc».');
   }catch(err){
     msg.textContent=(err&&err.message)||'No se pudo leer el paquete.';
     if(err&&err.reason==='ERAR_MISSING_PASSWORD') msg.textContent='El paquete tiene contraseña y no se puede abrir aquí.';
