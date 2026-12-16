@@ -77,6 +77,12 @@ textarea{min-height:104px;resize:vertical}
 #lib li{display:flex;gap:8px}
 #lib li .open{flex:1;min-width:0;text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
 #lib[hidden]{display:none}
+#bg{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2;display:none;background:#000}
+#bg.on{display:block}
+body.hasbg{background:transparent}
+body.hasbg::before{content:'';position:fixed;inset:0;background:rgba(10,12,18,.6);z-index:-1}
+body.hasbg .controls{background:rgba(27,31,44,.8);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+body.hasbg .en,body.hasbg .es{text-shadow:0 1px 8px rgba(0,0,0,.7)}
 .hide{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
 </style>
 </head>
@@ -118,6 +124,7 @@ textarea{min-height:104px;resize:vertical}
   </div>
 </section>
 
+<video id="bg" muted loop playsinline preload="auto" aria-hidden="true"></video>
 <audio id="audio" preload="auto" class="hide"></audio>
 
 <div class="wrap" id="wrap">
@@ -139,6 +146,17 @@ textarea{min-height:104px;resize:vertical}
         <span class="name" id="audioName">Ningún archivo</span>
       </div>
       <input class="hide" id="fAudio" type="file" accept="audio/*,audio/mp4,audio/x-m4a,.mp3,.m4a,.aac,.mp4,.wav,.ogg">
+    </div>
+
+    <div class="field">
+      <span class="lbl">Video de fondo (opcional)</span>
+      <div class="pick">
+        <button class="btn ghost small" id="pickVid" type="button">Elegir video</button>
+        <span class="name" id="vidName">Sin video</span>
+        <button class="btn ghost small" id="clearVid" type="button" hidden>Quitar</button>
+      </div>
+      <input class="hide" id="fVid" type="file" accept="video/*,.mp4,.mov,.webm,.m4v">
+      <small>Se repite en bucle y sin sonido. El audio sigue siendo el de la canción.</small>
     </div>
 
     <div class="field">
@@ -185,7 +203,7 @@ const SAMPLE=[
   {t:12,en:'I sing it once again with you',es:'Lo canto otra vez contigo'}
 ];
 let lines=SAMPLE, cur=-1, loaded=false, loopOn=false, loopRange=null, raf=0, seeking=false;
-let objUrl=null, audioBlob=null, audioName='';
+let objUrl=null, audioBlob=null, audioName='', videoBlob=null, bgUrl=null;
 const SPEEDS=[1,0.85,0.7,0.5], SIZES=[0.85,1,1.2,1.45];
 let spIdx=0, fsIdx=1;
 try{ const v=parseInt(localStorage.getItem('lt-fs')); if(v>=0&&v<SIZES.length) fsIdx=v; }catch(e){}
@@ -293,9 +311,9 @@ function setLoop(i){
 }
 function loopOff(){ loopOn=false; loopRange=null; $('#loop').classList.remove('on'); }
 
-audio.addEventListener('play',()=>{ $('#play').classList.add('playing'); cancelAnimationFrame(raf); frame(); });
-audio.addEventListener('pause',()=>{ $('#play').classList.remove('playing'); });
-audio.addEventListener('ended',()=>{ $('#play').classList.remove('playing'); });
+audio.addEventListener('play',()=>{ $('#play').classList.add('playing'); cancelAnimationFrame(raf); frame(); if(!reduce) $('#bg').play().catch(()=>{}); });
+audio.addEventListener('pause',()=>{ $('#play').classList.remove('playing'); $('#bg').pause(); });
+audio.addEventListener('ended',()=>{ $('#play').classList.remove('playing'); $('#bg').pause(); });
 audio.addEventListener('timeupdate',update);
 audio.addEventListener('seeked',update);
 audio.addEventListener('loadedmetadata',()=>{ $('#td').textContent=f(audio.duration); update(); });
@@ -320,11 +338,19 @@ $('#fMinus').addEventListener('click',()=>{ if(fsIdx>0){fsIdx--;setFs();} });
 $('#fPlus').addEventListener('click',()=>{ if(fsIdx<SIZES.length-1){fsIdx++;setFs();} });
 
 /* ---------- Cargar canciones ---------- */
+function setBg(blob){
+  const v=$('#bg');
+  if(bgUrl){ URL.revokeObjectURL(bgUrl); bgUrl=null; }
+  v.muted=true; v.defaultMuted=true;
+  if(blob){ bgUrl=URL.createObjectURL(blob); v.src=bgUrl; v.classList.add('on'); document.body.classList.add('hasbg'); }
+  else { v.pause(); v.removeAttribute('src'); v.load(); v.classList.remove('on'); document.body.classList.remove('hasbg'); }
+}
 function useSong(rec){
   const b=build(rec.en,rec.es||'');
   audio.pause(); loopOff();
   if(objUrl) URL.revokeObjectURL(objUrl);
   objUrl=URL.createObjectURL(rec.audio);
+  setBg(rec.video||null);
   audio.src=objUrl; audio.playbackRate=1; spIdx=0; $('#speed').textContent='1×';
   lines=b.lines; loaded=true; cur=-1;
   render(); stage.scrollTop=0;
@@ -346,6 +372,9 @@ async function readText(file){
   try{ return new TextDecoder('utf-8',{fatal:true}).decode(buf); }
   catch(e){ return new TextDecoder('windows-1252').decode(buf); }
 }
+$('#pickVid').addEventListener('click',()=>$('#fVid').click());
+$('#fVid').addEventListener('change',e=>{ const fl=e.target.files[0]; if(!fl) return; videoBlob=fl; $('#vidName').textContent=fl.name; $('#clearVid').hidden=false; });
+$('#clearVid').addEventListener('click',()=>{ videoBlob=null; $('#fVid').value=''; $('#vidName').textContent='Sin video'; $('#clearVid').hidden=true; });
 $('#pickAudio').addEventListener('click',()=>$('#fAudio').click());
 function fixType(fl){
   const n=fl.name.toLowerCase();
@@ -362,9 +391,9 @@ $('#go').addEventListener('click',async()=>{
   const msg=$('#msg'); msg.textContent=''; msg.className='msg';
   try{
     if(!audioBlob) throw new Error('Elige primero el archivo de audio.');
-    const rec={id:String(Date.now()),title:$('#ttl').value.trim()||audioName.replace(/\.[^.]+$/,'')||'Mi canción',audio:audioBlob,en:$('#en').value,es:$('#es').value,added:Date.now()};
+    const rec={id:String(Date.now()),title:$('#ttl').value.trim()||audioName.replace(/\.[^.]+$/,'')||'Mi canción',audio:audioBlob,video:videoBlob,en:$('#en').value,es:$('#es').value,added:Date.now()};
     useSong(rec);
-    if($('#save').checked){ try{ await dbPut(rec); await refreshLib(); }catch(e){ toast('No se pudo guardar en este navegador, pero la canción ya está cargada.'); } }
+    if($('#save').checked){ try{ await dbPut(rec); await refreshLib(); }catch(e){ toast('No se pudo guardar (un video grande puede no caber). La canción ya está cargada.'); } }
     closeSheet();
   }catch(err){ msg.textContent=err.message; msg.className='msg err'; }
 });
