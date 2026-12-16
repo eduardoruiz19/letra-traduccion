@@ -83,6 +83,13 @@ textarea{min-height:104px;resize:vertical}
 .or{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:13px}
 .or::before,.or::after{content:'';flex:1;height:1px;background:var(--line)}
 body.drag::after{content:'Suelta aquí tu paquete .zip o .rar';position:fixed;inset:12px;z-index:20;display:flex;align-items:center;justify-content:center;border:2px dashed var(--accent);border-radius:20px;background:rgba(18,20,28,.88);font:700 18px var(--display);color:var(--accent);pointer-events:none}
+.login{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;padding:calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));background:var(--bg);overflow-y:auto}
+body.locked>.login{display:flex}
+body.locked>*:not(.login){display:none!important}
+.login form{width:100%;max-width:360px;display:flex;flex-direction:column;gap:14px}
+.login h2{margin:0;font:700 24px/1.2 var(--display)}
+.login p{margin:0;color:var(--mute);font-size:14px}
+.login label{display:block;font-weight:700;font-size:14px;margin-bottom:6px}
 .msg{font-size:14px;min-height:0}
 .msg.err{color:var(--bad)}
 #lib ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
@@ -103,7 +110,27 @@ body.hasbg .en,body.hasbg .es{text-shadow:0 1px 8px rgba(0,0,0,.7)}
 .hide{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
 </style>
 </head>
-<body>
+<body class="locked">
+
+<section class="login" aria-label="Iniciar sesión">
+  <form id="loginForm" autocomplete="on">
+    <div>
+      <h2>Letra y traducción</h2>
+      <p>Inicia sesión para continuar.</p>
+    </div>
+    <div class="field">
+      <label for="luser">Usuario</label>
+      <input class="inp" id="luser" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+    </div>
+    <div class="field">
+      <label for="lpass">Clave</label>
+      <input class="inp" id="lpass" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <label class="chk"><input type="checkbox" id="lkeep" checked> Mantener la sesión iniciada en este dispositivo</label>
+    <div class="msg err" id="lerr" role="alert"></div>
+    <button class="btn" type="submit">Entrar</button>
+  </form>
+</section>
 
 <header>
   <h1 id="title">Letra y traducción</h1>
@@ -242,6 +269,10 @@ body.hasbg .en,body.hasbg .es{text-shadow:0 1px 8px rgba(0,0,0,.7)}
         <button type="button" role="radio" data-v="center"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="5" width="16" height="2.5" rx="1.25"/><rect x="6.5" y="10.5" width="11" height="2.5" rx="1.25"/><rect x="5" y="16" width="14" height="2.5" rx="1.25"/></svg>Centro</button>
         <button type="button" role="radio" data-v="right"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="5" width="16" height="2.5" rx="1.25"/><rect x="9" y="10.5" width="11" height="2.5" rx="1.25"/><rect x="6" y="16" width="14" height="2.5" rx="1.25"/></svg>Derecha</button>
       </div>
+    </div>
+    <div class="field">
+      <span class="lbl">Sesión</span>
+      <button class="btn ghost" id="logout" type="button">Cerrar sesión</button>
     </div>
   </div>
 </div>
@@ -409,16 +440,26 @@ audio.addEventListener('seeked',update);
 audio.addEventListener('loadedmetadata',()=>{ $('#td').textContent=f(audio.duration); audio.classList.toggle('pic',audio.videoWidth>0); applyBg(); update(); });
 audio.addEventListener('error',()=>toast('No se pudo reproducir ese archivo. Prueba con un MP3, M4A o MP4.'));
 
-$('#play').addEventListener('click',()=>{ if(!loaded) return; if(audio.paused) audio.play().catch(()=>toast('El navegador no dejó reproducir. Toca de nuevo.')); else audio.pause(); });
+function togglePlay(){ if(!loaded) return; if(audio.paused) audio.play().catch(()=>toast('El navegador no dejó reproducir. Toca de nuevo.')); else audio.pause(); }
+$('#play').addEventListener('click',togglePlay);
 $('#back').addEventListener('click',()=>{ audio.currentTime=Math.max(0,audio.currentTime-5); });
 $('#fwd').addEventListener('click',()=>{ audio.currentTime=Math.min(audio.duration||1e9,audio.currentTime+5); });
 $('#speed').addEventListener('click',()=>{ spIdx=(spIdx+1)%SPEEDS.length; audio.playbackRate=SPEEDS[spIdx]; $('#speed').textContent=String(SPEEDS[spIdx]).replace('.',',')+'×'; });
 $('#loop').addEventListener('click',()=>{ if(loopOn) loopOff(); else if(cur>=0) setLoop(cur); else toast('Empieza la canción y toca de nuevo para repetir la línea actual.'); });
 $('#seek').addEventListener('input',e=>{ seeking=true; loopOff(); const t=e.target.value/1000*(audio.duration||0); $('#tc').textContent=f(t); audio.currentTime=t; });
 $('#seek').addEventListener('change',()=>{ seeking=false; });
+function onText(el,x,y){
+  const r=document.createRange();
+  for(const p of el.querySelectorAll('p')){
+    r.selectNodeContents(p);
+    for(const b of r.getClientRects()) if(x>=b.left-8&&x<=b.right+8&&y>=b.top-6&&y<=b.bottom+6) return true;
+  }
+  return false;
+}
 stage.addEventListener('click',e=>{
   if(!loaded) return;
-  const el=e.target.closest('.line'); if(!el) return;
+  const el=e.target.closest('.line');
+  if(!el||!onText(el,e.clientX,e.clientY)){ togglePlay(); return; }
   const i=+el.dataset.i;
   if(loopOn) setLoop(i);
   audio.currentTime=lines[i].t;
@@ -615,12 +656,13 @@ $('#pickPkg').addEventListener('click',()=>$('#fPkg').click());
 $('#fPkg').addEventListener('change',e=>{ const fl=e.target.files[0]; if(fl) loadPackage(fl); });
 let dragN=0;
 const hasFiles=e=>e.dataTransfer&&[...e.dataTransfer.types].includes('Files');
-addEventListener('dragenter',e=>{ if(hasFiles(e)){ e.preventDefault(); dragN++; document.body.classList.add('drag'); } });
+addEventListener('dragenter',e=>{ if(hasFiles(e)&&!document.body.classList.contains('locked')){ e.preventDefault(); dragN++; document.body.classList.add('drag'); } });
 addEventListener('dragover',e=>{ if(hasFiles(e)) e.preventDefault(); });
 addEventListener('dragleave',()=>{ dragN=Math.max(0,dragN-1); if(!dragN) document.body.classList.remove('drag'); });
 addEventListener('drop',e=>{
   if(!hasFiles(e)) return;
   e.preventDefault(); dragN=0; document.body.classList.remove('drag');
+  if(document.body.classList.contains('locked')) return;
   const fl=e.dataTransfer.files[0]; if(!fl) return;
   openSheet(); loadPackage(fl);
 });
@@ -649,6 +691,22 @@ async function refreshLib(){
     $('#playAll').onclick=()=>{ playlist=all.slice(); plIdx=-1; playAt(0); closeSheet(); };
   }catch(e){ box.hidden=true; }
 }
+
+/* ---------- Acceso (solo en el navegador, sin base de datos) ---------- */
+const AUTH_USER='admin1', AUTH_PASS='12345678', AUTH_KEY='lt-auth';
+const authed=()=>{ try{ return localStorage.getItem(AUTH_KEY)==='1'||sessionStorage.getItem(AUTH_KEY)==='1'; }catch(e){ return false; } };
+const unlock=()=>document.body.classList.remove('locked');
+$('#loginForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  if($('#luser').value.trim()===AUTH_USER&&$('#lpass').value===AUTH_PASS){
+    try{ ($('#lkeep').checked?localStorage:sessionStorage).setItem(AUTH_KEY,'1'); }catch(err){}
+    $('#lpass').value=''; $('#lerr').textContent=''; unlock();
+  }else{
+    $('#lerr').textContent='Usuario o clave incorrectos.'; $('#lpass').value=''; $('#lpass').focus();
+  }
+});
+$('#logout').addEventListener('click',()=>{ try{ localStorage.removeItem(AUTH_KEY); sessionStorage.removeItem(AUTH_KEY); }catch(e){} location.reload(); });
+if(authed()) unlock(); else $('#luser').focus();
 
 /* ---------- Inicio ---------- */
 document.documentElement.style.setProperty('--fs',SIZES[fsIdx]);
