@@ -79,6 +79,8 @@ textarea{min-height:104px;resize:vertical}
 #lib[hidden]{display:none}
 #bg{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2;display:none;background:#000}
 #bg.on{display:block}
+#audio{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+#audio.pic{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2;opacity:1;background:#000}
 body.hasbg{background:transparent}
 body.hasbg::before{content:'';position:fixed;inset:0;background:rgba(10,12,18,.6);z-index:-1}
 body.hasbg .controls{background:rgba(27,31,44,.8);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
@@ -125,7 +127,7 @@ body.hasbg .en,body.hasbg .es{text-shadow:0 1px 8px rgba(0,0,0,.7)}
 </section>
 
 <video id="bg" muted loop playsinline preload="auto" aria-hidden="true"></video>
-<audio id="audio" preload="auto" class="hide"></audio>
+<video id="audio" playsinline preload="auto"></video>
 
 <div class="wrap" id="wrap">
   <div class="sheet" role="dialog" aria-label="Cargar canción">
@@ -140,12 +142,12 @@ body.hasbg .en,body.hasbg .es{text-shadow:0 1px 8px rgba(0,0,0,.7)}
     </div>
 
     <div class="field">
-      <span class="lbl">1. Audio de la canción</span>
+      <span class="lbl">1. Archivo de la canción (MP3, M4A o MP4)</span>
       <div class="pick">
-        <button class="btn ghost small" id="pickAudio" type="button">Elegir audio</button>
+        <button class="btn ghost small" id="pickAudio" type="button">Elegir archivo</button>
         <span class="name" id="audioName">Ningún archivo</span>
       </div>
-      <input class="hide" id="fAudio" type="file" accept="audio/*,audio/mp4,audio/x-m4a,.mp3,.m4a,.aac,.mp4,.wav,.ogg">
+      <input class="hide" id="fAudio" type="file" accept="audio/*,video/*,.mp3,.m4a,.aac,.mp4,.m4v,.mov,.webm,.wav,.ogg">
     </div>
 
     <div class="field">
@@ -156,7 +158,7 @@ body.hasbg .en,body.hasbg .es{text-shadow:0 1px 8px rgba(0,0,0,.7)}
         <button class="btn ghost small" id="clearVid" type="button" hidden>Quitar</button>
       </div>
       <input class="hide" id="fVid" type="file" accept="video/*,.mp4,.mov,.webm,.m4v">
-      <small>Se repite en bucle y sin sonido. El audio sigue siendo el de la canción.</small>
+      <small>Se repite en bucle y sin sonido. Si la canción ya es un MP4 con imagen, se usa ese video y este campo se ignora.</small>
     </div>
 
     <div class="field">
@@ -311,13 +313,13 @@ function setLoop(i){
 }
 function loopOff(){ loopOn=false; loopRange=null; $('#loop').classList.remove('on'); }
 
-audio.addEventListener('play',()=>{ $('#play').classList.add('playing'); cancelAnimationFrame(raf); frame(); if(!reduce) $('#bg').play().catch(()=>{}); });
+audio.addEventListener('play',()=>{ $('#play').classList.add('playing'); cancelAnimationFrame(raf); frame(); if(!reduce&&!audio.classList.contains('pic')&&bgUrl) $('#bg').play().catch(()=>{}); });
 audio.addEventListener('pause',()=>{ $('#play').classList.remove('playing'); $('#bg').pause(); });
 audio.addEventListener('ended',()=>{ $('#play').classList.remove('playing'); $('#bg').pause(); });
 audio.addEventListener('timeupdate',update);
 audio.addEventListener('seeked',update);
-audio.addEventListener('loadedmetadata',()=>{ $('#td').textContent=f(audio.duration); update(); });
-audio.addEventListener('error',()=>toast('No se pudo reproducir ese audio. Prueba con un MP3 o M4A.'));
+audio.addEventListener('loadedmetadata',()=>{ $('#td').textContent=f(audio.duration); audio.classList.toggle('pic',audio.videoWidth>0); applyBg(); update(); });
+audio.addEventListener('error',()=>toast('No se pudo reproducir ese archivo. Prueba con un MP3, M4A o MP4.'));
 
 $('#play').addEventListener('click',()=>{ if(!loaded) return; if(audio.paused) audio.play().catch(()=>toast('El navegador no dejó reproducir. Toca de nuevo.')); else audio.pause(); });
 $('#back').addEventListener('click',()=>{ audio.currentTime=Math.max(0,audio.currentTime-5); });
@@ -338,18 +340,27 @@ $('#fMinus').addEventListener('click',()=>{ if(fsIdx>0){fsIdx--;setFs();} });
 $('#fPlus').addEventListener('click',()=>{ if(fsIdx<SIZES.length-1){fsIdx++;setFs();} });
 
 /* ---------- Cargar canciones ---------- */
+function applyBg(){
+  const v=$('#bg'), pic=audio.classList.contains('pic');
+  const showOpt=!!bgUrl&&!pic;
+  v.classList.toggle('on',showOpt);
+  if(!showOpt) v.pause(); else if(!audio.paused&&!reduce) v.play().catch(()=>{});
+  document.body.classList.toggle('hasbg',pic||showOpt);
+}
 function setBg(blob){
   const v=$('#bg');
   if(bgUrl){ URL.revokeObjectURL(bgUrl); bgUrl=null; }
   v.muted=true; v.defaultMuted=true;
-  if(blob){ bgUrl=URL.createObjectURL(blob); v.src=bgUrl; v.classList.add('on'); document.body.classList.add('hasbg'); }
-  else { v.pause(); v.removeAttribute('src'); v.load(); v.classList.remove('on'); document.body.classList.remove('hasbg'); }
+  if(blob){ bgUrl=URL.createObjectURL(blob); v.src=bgUrl; }
+  else { v.pause(); v.removeAttribute('src'); v.load(); }
+  applyBg();
 }
 function useSong(rec){
   const b=build(rec.en,rec.es||'');
   audio.pause(); loopOff();
   if(objUrl) URL.revokeObjectURL(objUrl);
   objUrl=URL.createObjectURL(rec.audio);
+  audio.classList.remove('pic');
   setBg(rec.video||null);
   audio.src=objUrl; audio.playbackRate=1; spIdx=0; $('#speed').textContent='1×';
   lines=b.lines; loaded=true; cur=-1;
@@ -378,8 +389,11 @@ $('#clearVid').addEventListener('click',()=>{ videoBlob=null; $('#fVid').value='
 $('#pickAudio').addEventListener('click',()=>$('#fAudio').click());
 function fixType(fl){
   const n=fl.name.toLowerCase();
-  if(/\.(m4a|mp4|aac)$/.test(n)&&fl.type!=='audio/mp4'&&fl.type!=='audio/aac') return new Blob([fl],{type:/\.aac$/.test(n)?'audio/aac':'audio/mp4'});
-  return fl;
+  let t='';
+  if(/\.m4a$/.test(n)) t='audio/mp4';
+  else if(/\.aac$/.test(n)) t='audio/aac';
+  else if(/\.(mp4|m4v)$/.test(n)) t='video/mp4';
+  return (t&&fl.type!==t)?new Blob([fl],{type:t}):fl;
 }
 $('#fAudio').addEventListener('change',e=>{ const fl=e.target.files[0]; if(!fl) return; audioBlob=fixType(fl); audioName=fl.name; $('#audioName').textContent=fl.name; });
 [['pickEn','fEn','en'],['pickEs','fEs','es']].forEach(([b,i,t])=>{
@@ -390,7 +404,7 @@ $('#fAudio').addEventListener('change',e=>{ const fl=e.target.files[0]; if(!fl) 
 $('#go').addEventListener('click',async()=>{
   const msg=$('#msg'); msg.textContent=''; msg.className='msg';
   try{
-    if(!audioBlob) throw new Error('Elige primero el archivo de audio.');
+    if(!audioBlob) throw new Error('Elige primero el archivo de la canción.');
     const rec={id:String(Date.now()),title:$('#ttl').value.trim()||audioName.replace(/\.[^.]+$/,'')||'Mi canción',audio:audioBlob,video:videoBlob,en:$('#en').value,es:$('#es').value,added:Date.now()};
     useSong(rec);
     if($('#save').checked){ try{ await dbPut(rec); await refreshLib(); }catch(e){ toast('No se pudo guardar (un video grande puede no caber). La canción ya está cargada.'); } }
